@@ -105,13 +105,15 @@ function teacherLabel(course: {
 }
 
 function entryTeacherLabel(entry: {
-  course: Parameters<typeof teacherLabel>[0];
+  course: Parameters<typeof teacherLabel>[0] & { isSubstitution: boolean };
   teacher?: {
     name: string;
     surname: string;
   } | null;
 }) {
-  return entry.teacher ? `${entry.teacher.surname} ${entry.teacher.name}` : teacherLabel(entry.course);
+  return entry.teacher
+    ? `${entry.teacher.surname} ${entry.teacher.name}`
+    : entry.course.isSubstitution ? "" : teacherLabel(entry.course);
 }
 
 function scheduleSignature(entries: Array<{ courseId: string; teacherId?: string | null }>) {
@@ -646,7 +648,7 @@ export default async function ParentPage({ searchParams }: ParentPageProps) {
                                 visibleSlots.map((slot) => (
                                   <div className="schedule-cell-course" key={slot.id}>
                                     <strong>{slot.course.name}</strong>
-                                    <span>{teacherLabel(slot.course) || "Χωρίς εκπαιδευτικό"}</span>
+                                    {teacherLabel(slot.course) ? <span>{teacherLabel(slot.course)}</span> : slot.course.isSubstitution ? null : <span>Χωρίς εκπαιδευτικό</span>}
                                   </div>
                                 ))
                               ) : (
@@ -688,7 +690,7 @@ export default async function ParentPage({ searchParams }: ParentPageProps) {
                                 dailyEntries.map((entry) => (
                                   <div className="schedule-cell-course" key={entry.id}>
                                     <strong>{entry.course.name}</strong>
-                                    <span>{entryTeacherLabel(entry) || "Χωρίς εκπαιδευτικό"}</span>
+                                    {entryTeacherLabel(entry) ? <span>{entryTeacherLabel(entry)}</span> : entry.course.isSubstitution ? null : <span>Χωρίς εκπαιδευτικό</span>}
                                   </div>
                                 ))
                               ) : (
@@ -698,7 +700,7 @@ export default async function ParentPage({ searchParams }: ParentPageProps) {
                               visibleWeeklySlots.map((slot) => (
                                 <div className="schedule-cell-course" key={slot.id}>
                                   <strong>{slot.course.name}</strong>
-                                  <span>{teacherLabel(slot.course) || "Χωρίς εκπαιδευτικό"}</span>
+                                  {teacherLabel(slot.course) ? <span>{teacherLabel(slot.course)}</span> : slot.course.isSubstitution ? null : <span>Χωρίς εκπαιδευτικό</span>}
                                 </div>
                               ))
                             ) : (

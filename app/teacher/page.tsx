@@ -298,7 +298,7 @@ export default async function TeacherDayPage({ searchParams }: TeacherDayPagePro
                     <span>
                       {slot.course.class.name} ({slot.course.class.schoolYear.name})
                     </span>
-                    <span>{teachers || "Χωρίς εκπαιδευτικό"}</span>
+                    {teachers ? <span>{teachers}</span> : slot.course.isSubstitution ? null : <span>Χωρίς εκπαιδευτικό</span>}
                   </div>
                   <div className="teacher-day-status">
                     <span className={sheet?.signedAt ? "pill signed-pill" : "pill"}>{status}</span>

@@ -74,7 +74,7 @@ function describeScheduleChange(hour: number, entries: ScheduleChangeEntry[]) {
   const visibleEntries = entries.filter((entry) => !entry.isNoCourse);
 
   if (visibleEntries.length === 0) {
-    return `Την ${hourLabel(hour)} δεν θα γίνει μάθημα.`;
+    return `Την ${hourLabel(hour)} δεν θα γίνει μάθημα.${hour === 1 ? " Οι μαθητές μπορούν να έρθουν τη 2η ώρα χωρίς απουσία." : ""}`;
   }
 
   if (visibleEntries.length === 1) {
@@ -90,7 +90,7 @@ function describeScheduleChange(hour: number, entries: ScheduleChangeEntry[]) {
 
 async function notifyParentsForScheduleChanges(classId: string, className: string, date: string, changes: string[], isWeeklySchedule: boolean) {
   if (changes.length === 0) {
-    return { failed: 0, sent: 0, total: 0, unsent: 0, failureKind: undefined as EmailSendResult["failureKind"] };
+    return { failed: 0, sent: 0, total: 0, unsent: 0, failureKind: undefined as EmailSendResult["failureKind"], subject: "", body: "" };
   }
 
   const students = await prisma.student.findMany({
@@ -136,7 +136,7 @@ async function notifyParentsForScheduleChanges(classId: string, className: strin
     }
   }
 
-  return { failed, sent, total: recipients.length, unsent: recipients.length - sent - failed, failureKind };
+  return { failed, sent, total: recipients.length, unsent: recipients.length - sent - failed, failureKind, subject, body };
 }
 
 function emailFailureNotice(kind: EmailSendResult["failureKind"]) {
@@ -149,16 +149,18 @@ function emailFailureNotice(kind: EmailSendResult["failureKind"]) {
   }
 }
 
-async function notifyScreenManagerForScheduleChanges(className: string, date: string, changes: string[], isWeeklySchedule: boolean) {
-  if (changes.length === 0) return { status: "disabled" as const, failureKind: undefined as EmailSendResult["failureKind"] };
+async function notifyScreenManagerForScheduleChanges(className: string, date: string, changes: string[], isWeeklySchedule: boolean, resend = false) {
+  if (changes.length === 0 && !resend) return { status: "disabled" as const, failureKind: undefined as EmailSendResult["failureKind"], subject: "", body: "" };
 
   const setting = await prisma.schoolSetting.findUnique({ where: { id: "school" } });
   const email = setting?.screenManagerEmail?.trim();
-  if (!email) return { status: "disabled" as const, failureKind: undefined as EmailSendResult["failureKind"] };
+  if (!email) return { status: "disabled" as const, failureKind: undefined as EmailSendResult["failureKind"], subject: "", body: "" };
 
-  const subject = `Αλλαγή προγράμματος ${className} - ${dateLabel(date)}`;
+  const subject = `${resend ? "Πρόγραμμα" : "Αλλαγή προγράμματος"} ${className} - ${dateLabel(date)}`;
   const body = [
-    isWeeklySchedule
+    resend
+      ? `Τρέχον πρόγραμμα για το τμήμα ${className} την ${dateLabel(date)}.`
+      : isWeeklySchedule
       ? `Το πρόγραμμα για το τμήμα ${className} την ${dateLabel(date)} επανήλθε στο εβδομαδιαίο πρόγραμμα.`
       : `Προσωρινή αλλαγή προγράμματος για το τμήμα ${className} την ${dateLabel(date)}.`,
     "",
@@ -167,8 +169,14 @@ async function notifyScreenManagerForScheduleChanges(className: string, date: st
     "Το πλήρες πρόγραμμα είναι διαθέσιμο στην πλατφόρμα."
   ].join("\n");
   const result = await sendSystemEmail(email, subject, body);
-  return { status: result.sent ? "sent" as const : "failed" as const, failureKind: result.failureKind };
+  return { status: result.sent ? "sent" as const : "failed" as const, failureKind: result.failureKind, subject, body };
 }
+
+export type ScheduleActionFeedback = {
+  notice: string;
+  noticeType: "success" | "error";
+  previews: Array<{ label: string; subject: string; body: string }>;
+};
 
 async function nextNoCourseAa(classId: string) {
   const baseAa = "KENO";
@@ -598,7 +606,7 @@ export async function saveDailyScheduleAction(formData: FormData) {
 
   const [emailResult, screenManagerEmailResult] = await Promise.all([
     notifyScreenManagerOnly
-      ? Promise.resolve({ sent: 0, total: 0, failed: 0, unsent: 0, failureKind: undefined as EmailSendResult["failureKind"] })
+      ? Promise.resolve({ sent: 0, total: 0, failed: 0, unsent: 0, failureKind: undefined as EmailSendResult["failureKind"], subject: "", body: "" })
       : notifyParentsForScheduleChanges(classId, classRecord.name, date, scheduleChangeDescriptions, isWeeklySchedule),
     notifyScreenManagerForScheduleChanges(classRecord.name, date, scheduleChangeDescriptions, isWeeklySchedule)
   ]);
@@ -609,12 +617,105 @@ export async function saveDailyScheduleAction(formData: FormData) {
   revalidatePath("/pending");
   revalidatePath("/parent");
 
-  finishScheduleAction(
-    classId,
-    date,
-    `Το ημερήσιο πρόγραμμα αποθηκεύτηκε. Email γονέων: ${notifyScreenManagerOnly ? "δεν στάλθηκαν (κατ' επιλογή)" : `${emailResult.sent}/${emailResult.total}${emailResult.failed > 0 ? `, αποτυχίες: ${emailResult.failed}` : ""}${emailResult.unsent > 0 ? `, δεν επιχειρήθηκαν: ${emailResult.unsent}` : ""}`}. Διαχειριστής οθόνης: ${screenManagerEmailResult.status === "sent" ? "το email στάλθηκε" : screenManagerEmailResult.status === "failed" ? "αποτυχία αποστολής email" : "δεν έχει οριστεί email"}.${emailResult.failed > 0 || screenManagerEmailResult.status === "failed" ? ` ${emailFailureNotice(emailResult.failureKind ?? screenManagerEmailResult.failureKind)}` : ""}`,
-    emailResult.failed > 0 || screenManagerEmailResult.status === "failed" ? "error" : "success"
-  );
+  return {
+    notice: `Το ημερήσιο πρόγραμμα αποθηκεύτηκε. Email γονέων: ${notifyScreenManagerOnly ? "δεν στάλθηκαν (κατ' επιλογή)" : `${emailResult.sent}/${emailResult.total}${emailResult.failed > 0 ? `, αποτυχίες: ${emailResult.failed}` : ""}${emailResult.unsent > 0 ? `, δεν επιχειρήθηκαν: ${emailResult.unsent}` : ""}`}. Διαχειριστής οθόνης: ${screenManagerEmailResult.status === "sent" ? "το email στάλθηκε" : screenManagerEmailResult.status === "failed" ? "αποτυχία αποστολής email" : "δεν έχει οριστεί email"}.${emailResult.failed > 0 || screenManagerEmailResult.status === "failed" ? ` ${emailFailureNotice(emailResult.failureKind ?? screenManagerEmailResult.failureKind)}` : ""}`,
+    noticeType: emailResult.failed > 0 || screenManagerEmailResult.status === "failed" ? "error" as const : "success" as const,
+    previews: [
+      ...(!notifyScreenManagerOnly && emailResult.sent > 0 ? [{ label: `Γονείς (${emailResult.sent}/${emailResult.total})`, subject: emailResult.subject, body: emailResult.body }] : []),
+      ...(screenManagerEmailResult.status === "sent" ? [{ label: "Διαχειριστής οθόνης", subject: screenManagerEmailResult.subject, body: screenManagerEmailResult.body }] : [])
+    ]
+  };
+}
+
+async function resendCurrentScheduleToScreenManager(formData: FormData): Promise<ScheduleActionFeedback> {
+  await requireAdmin();
+  const classId = text(formData, "classId");
+  const date = text(formData, "date");
+  const day = dateToWeekDay(date) as WeekDay | null;
+  if (!classId || !date || !day) {
+    finishScheduleAction(classId, date, "Επιλέξτε έγκυρη εργάσιμη ημερομηνία.", "error");
+  }
+
+  const classRecord = await prisma.class.findUnique({
+    where: { id: classId },
+    include: { schoolYear: { include: { calendarDays: true } } }
+  });
+  if (!classRecord) {
+    finishScheduleAction(classId, date, "Το τμήμα δεν βρέθηκε.", "error");
+  }
+
+  const bounds = {
+    startsOn: dateInputValue(classRecord.schoolYear.startsOn),
+    endsOn: dateInputValue(classRecord.schoolYear.endsOn)
+  };
+  const exceptions = classRecord.schoolYear.calendarDays.map((calendarDay) => ({
+    date: dateInputValue(calendarDay.date),
+    isWorkingDay: calendarDay.isWorkingDay
+  }));
+  if (date < formatDateInput(new Date()) || !isAllowedSchoolDate(date, bounds, exceptions)) {
+    finishScheduleAction(classId, date, "Η ημερομηνία δεν είναι διαθέσιμη για αποστολή προγράμματος.", "error");
+  }
+
+  const setting = await prisma.schoolSetting.findUnique({ where: { id: "school" } });
+  if (!setting?.screenManagerEmail?.trim()) {
+    finishScheduleAction(classId, date, "Ορίστε πρώτα email διαχειριστή οθόνης στη Διαχείριση σχολείου.", "error");
+  }
+
+  const [weeklySlots, dailySheets] = await Promise.all([
+    prisma.scheduleSlot.findMany({
+      where: { classId, day },
+      include: { course: { include: { teachers: { include: { teacher: true } } } } }
+    }),
+    prisma.attendanceSheet.findMany({
+      where: { classId, date: attendanceDate(date) },
+      include: {
+        course: { include: { teachers: { include: { teacher: true } } } },
+        courses: { include: { teacher: true, course: { include: { teachers: { include: { teacher: true } } } } } }
+      }
+    })
+  ]);
+  const sheetsByHour = new Map(dailySheets.map((sheet) => [sheet.hour, sheet]));
+  const descriptions = Array.from({ length: 7 }, (_, index) => {
+    const hour = index + 1;
+    const sheet = sheetsByHour.get(hour);
+    const entries = sheet
+      ? (sheet.courses.length > 0 ? sheet.courses : [{ course: sheet.course, teacher: null }]).map((entry) => {
+          const teacher = entry.teacher ?? (entry.course.isSubstitution ? null : entry.course.teachers[0]?.teacher);
+          return {
+            courseId: entry.course.id,
+            courseName: entry.course.name,
+            isNoCourse: entry.course.isNoCourse,
+            teacherId: teacher?.id ?? null,
+            teacherName: teacherFullName(teacher)
+          };
+        })
+      : weeklySlots.filter((slot) => slot.hour === hour).map((slot) => {
+          const teacher = slot.course.teachers[0]?.teacher;
+          return {
+            courseId: slot.courseId,
+            courseName: slot.course.name,
+            isNoCourse: slot.course.isNoCourse,
+            teacherId: teacher?.id ?? null,
+            teacherName: teacherFullName(teacher)
+          };
+        });
+    return describeScheduleChange(hour, entries);
+  });
+  const result = await notifyScreenManagerForScheduleChanges(classRecord.name, date, descriptions, false, true);
+  return {
+    notice: result.status === "sent"
+      ? "Το τρέχον πρόγραμμα στάλθηκε ξανά στον διαχειριστή οθόνης."
+      : `Δεν στάλθηκε το πρόγραμμα στον διαχειριστή οθόνης. ${emailFailureNotice(result.failureKind)}`.trim(),
+    noticeType: result.status === "sent" ? "success" : "error",
+    previews: result.status === "sent" ? [{ label: "Διαχειριστής οθόνης", subject: result.subject, body: result.body }] : []
+  };
+}
+
+export async function submitScheduleAction(_previous: ScheduleActionFeedback | null, formData: FormData): Promise<ScheduleActionFeedback> {
+  if (text(formData, "intent") === "resendScreenManager") {
+    return resendCurrentScheduleToScreenManager(formData);
+  }
+  return saveDailyScheduleAction(formData);
 }
 
 export async function toggleScheduleHolidayAction(formData: FormData) {

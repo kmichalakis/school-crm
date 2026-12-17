@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { WeekDay } from "@prisma/client";
 import { AppNavigation } from "@/app/app-navigation";
-import { saveDailyScheduleAction, toggleScheduleHolidayAction } from "@/app/schedule/actions";
+import { toggleScheduleHolidayAction } from "@/app/schedule/actions";
+import { ScheduleActionForms } from "@/app/schedule/schedule-action-forms";
 import { HolidayToggleForm } from "@/app/schedule/holiday-toggle-form";
 import { ScheduleChangeHighlighter } from "@/app/schedule/schedule-change-highlighter";
 import { ScheduleDatePicker } from "@/app/schedule/schedule-date-picker";
@@ -356,9 +357,7 @@ export default async function SchedulePage({ searchParams }: SchedulePageProps) 
               ) : null}
 
               {session.role === "ADMIN" && selectedDateAllowed && selectedDay ? (
-                <form action={saveDailyScheduleAction} className="daily-schedule-form" key={`${selectedClass.id}-${selectedDate}`}>
-                  <input name="classId" type="hidden" value={selectedClass.id} />
-                  <input name="date" type="hidden" value={selectedDate} />
+                <ScheduleActionForms classId={selectedClass.id} date={selectedDate} key={`${selectedClass.id}-${selectedDate}`}>
                   <ScheduleChangeHighlighter />
                   <p className="form-hint changed-schedule-note">Οι χρωματισμένες ώρες διαφέρουν από το εβδομαδιαίο πρόγραμμα.</p>
                   {schoolHours.map((schoolHour) => {
@@ -472,16 +471,7 @@ export default async function SchedulePage({ searchParams }: SchedulePageProps) 
                       </div>
                     );
                   })}
-                  <div className="teacher-actions schedule-notification-actions">
-                    <label className="check-field">
-                      <input name="notifyScreenManagerOnly" type="checkbox" />
-                      Αποστολή μόνο στον διαχειριστή οθόνης, όχι στους γονείς
-                    </label>
-                    <button className="primary-button" type="submit">
-                      Αποθήκευση ημερήσιου προγράμματος
-                    </button>
-                  </div>
-                </form>
+                </ScheduleActionForms>
               ) : (
                 <div className="empty-state">Επιλέξτε εργάσιμη ημερομηνία από σήμερα και μετά.</div>
               )}
@@ -524,7 +514,7 @@ export default async function SchedulePage({ searchParams }: SchedulePageProps) 
                               return (
                                 <div className="schedule-cell-course" key={slot.id}>
                                   <strong>{slot.course.name}</strong>
-                                  <span>{teachers || "Χωρίς εκπαιδευτικό"}</span>
+                                  {teachers ? <span>{teachers}</span> : slot.course.isSubstitution ? null : <span>Χωρίς εκπαιδευτικό</span>}
                                 </div>
                               );
                             })

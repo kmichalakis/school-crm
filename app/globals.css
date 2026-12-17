@@ -929,6 +929,58 @@ button:disabled {
   margin-right: auto;
 }
 
+.schedule-resend-form {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.schedule-email-preview {
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(80vh, 760px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--foreground);
+  box-shadow: 0 18px 60px rgba(20, 30, 33, 0.24);
+}
+
+.schedule-email-preview::backdrop {
+  background: rgba(18, 30, 32, 0.48);
+}
+
+.schedule-email-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.schedule-email-preview h2,
+.schedule-email-preview h3 {
+  margin: 0;
+}
+
+.schedule-email-preview-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.schedule-email-preview-section p {
+  overflow-wrap: anywhere;
+}
+
+.schedule-email-preview-section pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

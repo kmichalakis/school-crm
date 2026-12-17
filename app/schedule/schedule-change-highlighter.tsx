@@ -19,24 +19,20 @@ function normalizedSignature(row: HTMLElement) {
 
 export function ScheduleChangeHighlighter() {
   useEffect(() => {
-    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-daily-schedule-row]"));
-
     function updateRow(row: HTMLElement) {
       row.classList.toggle("changed", normalizedSignature(row) !== (row.dataset.baselineSignature ?? ""));
     }
 
-    const cleanups = rows.flatMap((row) => {
-      const selects = Array.from(row.querySelectorAll<HTMLSelectElement>("select"));
-      updateRow(row);
-      return selects.map((select) => {
-        const handler = () => updateRow(row);
-        select.addEventListener("change", handler);
-        return () => select.removeEventListener("change", handler);
-      });
-    });
+    function handleChange(event: Event) {
+      const row = (event.target as Element).closest<HTMLElement>("[data-daily-schedule-row]");
+      if (row) updateRow(row);
+    }
+
+    document.querySelectorAll<HTMLElement>("[data-daily-schedule-row]").forEach(updateRow);
+    document.addEventListener("change", handleChange);
 
     return () => {
-      cleanups.forEach((cleanup) => cleanup());
+      document.removeEventListener("change", handleChange);
     };
   }, []);
 
